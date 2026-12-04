@@ -712,6 +712,41 @@ class TestBackendBridgeCheckpointIntegration:
 class TestResumeStabilityAndRxRecovery:
     """Kiểm tra fix lỗi RX resume tự sát và TX rewind loop vô cực."""
 
+    def test_rx_wakes_from_paused_on_data_when_resume_request_is_lost(
+        self, qtbot: QtBot, tmp_path: Path
+    ) -> None:
+        service, manager = make_service(tmp_path, window=2)
+        service._quiescent_ms = 2
+        manager.deliver(SEQ_HEADER, pack_header_payload("rx_lost_resume.bin", 4))
+        manager.deliver(0, b"A" * PACKET_SIZE)
+        service._on_rx_timeout()
+        assert service.state.name == "PAUSED"
+
+        resumed_args: list[tuple[str, int]] = []
+        service.transfer_resumed.connect(
+            lambda name, seq: resumed_args.append((name, seq))
+        )
+
+        manager.deliver(1, b"B" * PACKET_SIZE)
+        assert service.state.name == "RECEIVING"
+        assert resumed_args == [("rx_lost_resume.bin", 0)]
+        assert service._rx_recovery_timer.isActive() is False
+
+        manager.deliver(2, b"C" * PACKET_SIZE)
+        manager.deliver(3, b"D" * PACKET_SIZE)
+        with qtbot.waitSignal(service.transfer_completed, timeout=2000):
+            manager.deliver(SEQ_END, b"")
+
+        assert service.state.name == "COMPLETED"
+        received = tmp_path / "transfers" / "rx_lost_resume.bin"
+        assert received.read_bytes() == (
+            b"A" * PACKET_SIZE
+            + b"B" * PACKET_SIZE
+            + b"C" * PACKET_SIZE
+            + b"D" * PACKET_SIZE
+        )
+        assert not any(seq == SEQ_CHECKPOINT_PROBE for seq, _ in manager.sent)
+
     def test_rx_resume_by_user_does_not_fail_and_sends_ack(
         self, qtbot: QtBot, tmp_path: Path
     ) -> None:

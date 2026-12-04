@@ -1249,6 +1249,26 @@ class FileTransferService(QObject):
               chứa các byte 0x00 mà không làm xô lệch bất kỳ byte nào của các chunk sau.
             - Tự động reset bộ đếm thời gian watchdog (3.0s) sau mỗi lần ghi thành công.
         """
+        if (
+            self._state is TransferState.PAUSED
+            and self._rx_handle is not None
+            and not self._rx_is_chat
+            and pkt.sequence < self._rx_total_packets
+        ):
+            self._rx_recovery_timer.stop()
+            self._paused_direction = ""
+            self._set_state(TransferState.RECEIVING)
+            self._rx_timer.start()
+            contiguous_seq = self._highest_contiguous_rx_seq()
+            self._rx_last_checkpoint_seq = contiguous_seq
+            self.transfer_resumed.emit(self._rx_name, max(contiguous_seq, 0))
+            logger.info(
+                "%s RX resumed on DATA: file=%s contiguous_seq=%d sequence=%d",
+                LogTag.FILE_SVC,
+                self._rx_name,
+                contiguous_seq,
+                pkt.sequence,
+            )
         if self._state is not TransferState.RECEIVING or self._rx_handle is None:
             logger.debug(
                 "%s RX chunk ignored without active HEADER: seq=0x%08X",

@@ -267,6 +267,7 @@ function initFileController() {
       btn.innerText.includes("Tiếp tục")
     ) {
       if (
+        lastStreamState === "PAUSED" &&
         window.bridge &&
         typeof window.bridge.resumeFileTransfer === "function"
       ) {
@@ -394,6 +395,7 @@ function initFileController() {
           }
         }
         setActiveStatus("COMPLETED");
+        lastStreamState = "COMPLETED";
         if (window.UIFeedback) {
           const toastMsg =
             activeDirection === "RX"
@@ -491,6 +493,7 @@ function initFileController() {
                     close();
                     losModalCloser = null;
                     if (
+                      lastStreamState === "PAUSED" &&
                       window.bridge &&
                       typeof window.bridge.resumeFileTransfer === "function"
                     ) {
